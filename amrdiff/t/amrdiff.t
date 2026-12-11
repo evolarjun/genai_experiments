@@ -59,8 +59,95 @@ subtest "CLI and argument validation" => sub {
     like($out, qr/Usage:\s+amrdiff\.pl/i, "--help shows usage");
 
     ($rc, $out, $err) = run_cmd("non_existent_1.tsv", "non_existent_2.tsv");
-    isnt($rc, 0, "Non-existent file exits with error");
-    like($err, qr/Cannot open/i, "Mentions cannot open file");
+    is($rc, 2, "Non-existent files exit with code 2");
+    is($out, '', "No stdout on missing files");
+    unlike($out . $err, qr/Usage:/i, "No usage banner on missing files");
+    like($err, qr/Error: File 'non_existent_1\.tsv' does not exist\./, "Mentions first missing file");
+    like($err, qr/Error: File 'non_existent_2\.tsv' does not exist\./, "Mentions second missing file");
+};
+
+subtest "Input file validation" => sub {
+    my $valid_tsv = "id\tval\n1\ta\n";
+    my $f_valid   = write_temp_tsv($valid_tsv);
+
+    # First file missing, second exists
+    my ($rc, $out, $err) = run_cmd("missing_first.tsv", $f_valid);
+    is($rc, 2, "First file missing exits 2");
+    is($out, '', "First file missing produces empty stdout");
+    like($err, qr/Error: File 'missing_first\.tsv' does not exist\./, "Reports missing first file");
+    unlike($err, qr/\Q$f_valid\E/, "Does not report valid second file");
+    unlike($out . $err, qr/Usage:/i, "No usage banner when first file missing");
+
+    # First file exists, second missing
+    ($rc, $out, $err) = run_cmd($f_valid, "missing_second.tsv");
+    is($rc, 2, "Second file missing exits 2");
+    is($out, '', "Second file missing produces empty stdout");
+    like($err, qr/Error: File 'missing_second\.tsv' does not exist\./, "Reports missing second file");
+    unlike($err, qr/\Q$f_valid\E/, "Does not report valid first file");
+
+    # Both files missing
+    ($rc, $out, $err) = run_cmd("missing_a.tsv", "missing_b.tsv");
+    is($rc, 2, "Both files missing exits 2");
+    is($out, '', "Both files missing produces empty stdout");
+    like($err, qr/Error: File 'missing_a\.tsv' does not exist\./, "Reports missing_a.tsv");
+    like($err, qr/Error: File 'missing_b\.tsv' does not exist\./, "Reports missing_b.tsv");
+
+    # Missing file with --html emits no partial HTML
+    ($rc, $out, $err) = run_cmd("--html", "missing_html.tsv", $f_valid);
+    is($rc, 2, "Missing file with --html exits 2");
+    is($out, '', "No partial HTML emitted on missing file");
+    like($err, qr/Error: File 'missing_html\.tsv' does not exist\./, "Reports missing file with --html");
+
+    # Broken symlink
+    my $tmpdir = File::Temp::tempdir(CLEANUP => 1);
+    my $broken_link = File::Spec->catfile($tmpdir, "broken.tsv");
+    symlink(File::Spec->catfile($tmpdir, "no_such_target.tsv"), $broken_link)
+        or die "Cannot create broken symlink: $!";
+    ($rc, $out, $err) = run_cmd($broken_link, $f_valid);
+    is($rc, 2, "Broken symlink exits 2");
+    is($out, '', "Broken symlink produces empty stdout");
+    like($err, qr/Error: File '\Q$broken_link\E' does not exist\./, "Broken symlink reported as not existing");
+
+    # Directory input (directory + valid file, and missing + directory)
+    ($rc, $out, $err) = run_cmd($tmpdir, $f_valid);
+    is($rc, 2, "Directory + valid file exits 2");
+    is($out, '', "Directory input produces empty stdout");
+    like($err, qr/Error: '\Q$tmpdir\E' is a directory\./, "Reports directory error");
+    unlike($err, qr/is empty/i, "Does not report directory as empty");
+
+    ($rc, $out, $err) = run_cmd("missing_with_dir.tsv", $tmpdir);
+    is($rc, 2, "Missing file + directory exits 2");
+    is($out, '', "Missing file + directory produces empty stdout");
+    like($err, qr/Error: File 'missing_with_dir\.tsv' does not exist\./, "Reports missing file alongside directory");
+    like($err, qr/Error: '\Q$tmpdir\E' is a directory\./, "Reports directory alongside missing file");
+
+    # Unreadable file
+    subtest "Unreadable file check" => sub {
+        plan skip_all => "Running as root; chmod 0000 still readable" if $< == 0;
+        my $unreadable = File::Spec->catfile($tmpdir, "unreadable.tsv");
+        open my $ufh, '>', $unreadable or die "Cannot create $unreadable: $!";
+        print $ufh $valid_tsv;
+        close $ufh;
+        chmod 0000, $unreadable or die "chmod failed: $!";
+
+        my ($urc, $uout, $uerr) = run_cmd($unreadable, $f_valid);
+        chmod 0600, $unreadable;
+        is($urc, 2, "Unreadable file exits 2");
+        is($uout, '', "Unreadable file produces empty stdout");
+        like($uerr, qr/Error: File '\Q$unreadable\E' is not readable\./, "Reports unreadable file");
+    };
+
+    # Readable FIFO / bash process substitution
+    my $bash_out_fn = File::Spec->catfile($tmpdir, "bash_out.txt");
+    my $bash_err_fn = File::Spec->catfile($tmpdir, "bash_err.txt");
+    my $bash_cmd = qq{"$SCRIPT" --no-color <(printf 'id\\tval\\n1\\ta\\n') <(printf 'id\\tval\\n1\\tb\\n') > "$bash_out_fn" 2> "$bash_err_fn"};
+    my $brc = system("bash", "-c", $bash_cmd);
+    my $bexit = $brc >> 8;
+    open my $bfh_out, '<', $bash_out_fn or die "Cannot read $bash_out_fn: $!";
+    my $bout = do { local $/; <$bfh_out> } // '';
+    close $bfh_out;
+    is($bexit, 0, "Bash process substitution (FIFOs) exits 0");
+    like($bout, qr/<\s+1\s+a.*>\s+1\s+b/s, "Bash process substitution produces diff output");
 };
 
 subtest "Identical files" => sub {

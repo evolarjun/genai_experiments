@@ -73,8 +73,24 @@ if (@ARGV != 2) {
 }
 
 my ($file1, $file2) = @ARGV;
-open my $fh1, '<', $file1 or die "Cannot open '$file1': $!\n";
-open my $fh2, '<', $file2 or die "Cannot open '$file2': $!\n";
+
+my $file_err = 0;
+for my $f ($file1, $file2) {
+    if (! -e $f) {
+        warn "Error: File '$f' does not exist.\n";
+        $file_err = 1;
+    } elsif (-d $f) {
+        warn "Error: '$f' is a directory.\n";
+        $file_err = 1;
+    } elsif (! -r $f) {
+        warn "Error: File '$f' is not readable.\n";
+        $file_err = 1;
+    }
+}
+exit 2 if $file_err;
+
+open my $fh1, '<', $file1 or do { warn "Error: Cannot open '$file1': $!\n"; exit 2; };
+open my $fh2, '<', $file2 or do { warn "Error: Cannot open '$file2': $!\n"; exit 2; };
 
 my $header1 = <$fh1>;
 my $header2 = <$fh2>;

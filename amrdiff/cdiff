@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+
+# Resolve this script's real directory (following symlinks) to locate amrdiff.pl
+source="${BASH_SOURCE[0]}"
+while [[ -L "$source" ]]; do
+    dir="$(cd -P "$(dirname "$source")" && pwd)"
+    target="$(readlink "$source")"
+    if [[ "$target" == /* ]]; then
+        source="$target"
+    else
+        source="$dir/$target"
+    fi
+done
+script_dir="$(cd -P "$(dirname "$source")" && pwd)"
+amrdiff="$script_dir/amrdiff.pl"
+
+if [[ ! -x "$amrdiff" ]]; then
+    echo "Error: Cannot find executable '$amrdiff'." >&2
+    exit 2
+fi
+
+if [[ -t 1 ]]; then
+    rc=0
+    out="$("$amrdiff" "$@")" || rc=$?
+    if [[ "$rc" -ne 0 ]]; then
+        exit "$rc"
+    fi
+    if [[ -n "$out" ]]; then
+        printf '%s\n' "$out" | less -SR
+    fi
+else
+    exec "$amrdiff" "$@"
+fi

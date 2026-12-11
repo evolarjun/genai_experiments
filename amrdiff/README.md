@@ -37,6 +37,30 @@ row differences so they are easier to understand.
 ./amrdiff.pl --html test_data/GCA_006131345.1.amrfinder_old test_data/GCA_006131345.1.amrfinder_new > diff.html
 ```
 
+## Interactive Wrapper (`cdiff`)
+
+`cdiff` is a wrapper script that forwards all options and arguments to `amrdiff.pl`.
+
+### Installing to `~/bin`
+
+`cdiff` resolves `amrdiff.pl` relative to its own real path, so you can install it via symlink:
+
+```bash
+ln -s /path/to/amrdiff/cdiff ~/bin/cdiff
+```
+
+### Usage
+
+```bash
+cdiff [options] <file1> <file2>
+
+# Example
+cdiff old.tsv new.tsv
+```
+
+- When `stdout` is a terminal, `cdiff` runs `amrdiff.pl` first and pipes the output to `less -SR` only if `amrdiff.pl` succeeds (exits `0`). If `amrdiff.pl` fails, `less` is skipped so `stderr` errors remain visible and the nonzero exit code is preserved.
+- When `stdout` is piped or redirected, `cdiff` passes output straight through without `less`.
+
 ## Running Tests
 
 Run the regression test suite using `prove` or directly with `perl`:
