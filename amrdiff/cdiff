@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 
+if [[ $# -lt 2 ]]; then
+    echo "Error: expected 2+ arguments, got $#"
+    echo "Usage: cdiff <old.tab> <new.tab>"
+    exit 1
+fi
+
 # Resolve this script's real directory (following symlinks) to locate amrdiff.pl
 source="${BASH_SOURCE[0]}"
 while [[ -L "$source" ]]; do
